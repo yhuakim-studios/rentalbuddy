@@ -99,6 +99,32 @@ DATABASE_URL="postgresql://postgres:<password>@db.<ref>.supabase.co:5432/postgre
 Drop it if you would rather start empty. `npm run db:check` prints what is loaded,
 including live availability per product.
 
+**If that fails with `ENOTFOUND db.<ref>.supabase.co`:** the direct database host
+is IPv6-only, and most home and office networks are IPv4-only. Use the **Session
+pooler** string instead (same panel, Session pooler tab) — it is dual-stack:
+
+```
+postgresql://postgres.<ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres
+```
+
+`node --env-file=.env.local scripts/find-pooler.mjs` will work out the right host from
+the credentials you already have. Use port 5432 (session mode), not 6543, for
+migrations.
+
+No database password at all? A Supabase personal access token also works, through the
+Management API:
+
+```bash
+SUPABASE_ACCESS_TOKEN=sbp_... npm run db:apply -- --sample
+```
+
+And the data-only half needs nothing but the service role key, once the schema exists:
+
+```bash
+npm run db:seed -- --sample    # rows + storage bucket, no DDL
+npm run db:status              # what is actually applied
+```
+
 You can also paste the files into the dashboard SQL editor by hand, in this order:
 
 1. `supabase/migrations/20260101000000_init.sql` — tables, enums, constraints, indexes

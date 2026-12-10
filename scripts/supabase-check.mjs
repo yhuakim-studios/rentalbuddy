@@ -57,7 +57,7 @@ for (const table of EXPECTED) {
     continue;
   }
   // Deliberately not head:true — see the note at the top of this file.
-  const { count, error } = await db.from(table).select('id', { count: 'exact' }).limit(0);
+  const { count, error } = await db.from(table).select('*', { count: 'exact' }).limit(0);
   console.log(`  ${table.padEnd(24)} ${error ? error.message : `${String(count ?? 0).padStart(5)} rows`}`);
 }
 
