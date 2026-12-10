@@ -13,7 +13,10 @@
     "test:unit": "vitest run",
     "test:concurrency": "node scripts/concurrency-check.mjs",
     "db:apply": "node scripts/db-apply.mjs",
-    "db:check": "node scripts/db-check.mjs"
+    "db:check": "node scripts/db-check.mjs",
+    "seed:gen": "node scripts/seed-sql-gen.mjs",
+    "db:seed": "node --env-file=.env.local scripts/supabase-seed.mjs",
+    "db:status": "node --env-file=.env.local scripts/supabase-check.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

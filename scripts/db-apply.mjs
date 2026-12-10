@@ -1,8 +1,17 @@
 /**
  * Applies the RentHub schema and seeds to a Postgres database.
  *
- *   DATABASE_URL="postgresql://postgres:postgres@localhost:5434/postgres" \
- *     node scripts/db-apply.mjs [--sample] [--reset]
+ * Migrations are DDL, so they need a SQL channel. The service role key is NOT
+ * one — it only reaches PostgREST, Storage and GoTrue. Two channels work:
+ *
+ *   1. A direct connection string (local Postgres, or Supabase's database URI):
+ *        DATABASE_URL="postgresql://..." node scripts/db-apply.mjs --sample
+ *
+ *   2. A Supabase personal access token (sbp_...), which drives the Management
+ *      API's SQL endpoint — no database password involved:
+ *        SUPABASE_ACCESS_TOKEN=sbp_... SUPABASE_PROJECT_REF=abcd \
+ *          node scripts/db-apply.mjs --sample
+ *      The project ref is inferred from NEXT_PUBLIC_SUPABASE_URL when unset.
  *
  *   --sample  also load supabase/seed-sample-products.sql
  *   --reset   drop the public schema first (destructive, local use only)
@@ -13,18 +22,69 @@
  * Supabase database those objects already exist and nothing is stubbed.
  */
 import { readFileSync } from 'node:fs';
-import pg from 'pg';
 
 const connectionString = process.env.DATABASE_URL;
-if (!connectionString) {
-  console.error('Set DATABASE_URL first.');
+const accessToken = process.env.SUPABASE_ACCESS_TOKEN;
+const projectRef =
+  process.env.SUPABASE_PROJECT_REF ??
+  (process.env.NEXT_PUBLIC_SUPABASE_URL ?? '').match(/https:\/\/([^.]+)\.supabase\./)?.[1];
+
+if (!connectionString && !(accessToken && projectRef)) {
+  console.error(
+    'Need a SQL channel: set DATABASE_URL, or SUPABASE_ACCESS_TOKEN (sbp_...) ' +
+      'with a project ref.\nThe service role key cannot run DDL.',
+  );
   process.exit(1);
+}
+
+/** Management API transport: same `query` surface as a pg client. */
+function managementClient() {
+  const endpoint = `https://api.supabase.com/v1/projects/${projectRef}/database/query`;
+  return {
+    async connect() {
+      const probe = await fetch(`https://api.supabase.com/v1/projects/${projectRef}`, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+      if (!probe.ok) {
+        throw new Error(
+          `Management API rejected the token for project ${projectRef} (${probe.status}). ` +
+            'Check the token and that it has access to this project.',
+        );
+      }
+    },
+    async query(sql) {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ query: typeof sql === 'string' ? sql : sql.text }),
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) {
+        throw new Error(body?.message ?? `Management API error ${res.status}`);
+      }
+      return { rows: Array.isArray(body) ? body : [] };
+    },
+    async end() {},
+  };
+}
+
+async function makeClient() {
+  if (connectionString) {
+    const { default: pg } = await import('pg');
+    console.log('channel: direct Postgres connection');
+    return new pg.Client({ connectionString });
+  }
+  console.log(`channel: Supabase Management API (project ${projectRef})`);
+  return managementClient();
 }
 
 const withSample = process.argv.includes('--sample');
 const reset = process.argv.includes('--reset');
 
-const client = new pg.Client({ connectionString });
+const client = await makeClient();
 await client.connect();
 
 // `auth.schema_migrations` only exists on a real Supabase database, so it is a
